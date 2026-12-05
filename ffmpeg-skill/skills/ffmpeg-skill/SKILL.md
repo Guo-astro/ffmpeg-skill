@@ -105,7 +105,7 @@ Report the completed edit first. For standalone use, offer a review page when us
 
 ## Request → script
 
-Times: seconds, `mm:ss`, `hh:mm:ss` or SMPTE `hh:mm:ss:ff@fps` (`references/timestamps.md`).
+Times: seconds, `mm:ss`, `hh:mm:ss` or SMPTE `hh:mm:ss:ff@fps` (`references/timestamps.md`); `audio.py --music-start` / `--effects-start` take numeric seconds only.
 Only requests whose command is not the obvious one are here. Read `references/requests.md` (every request,
 variant and caveat) when a request is not below; it and `doctor --json`'s `tools` are the only tool list
 (no `doctor.py`, `trim.py`, `subtitle.py`). The other tools are named for what they do: `reverse`, `freeze`,
@@ -116,7 +116,7 @@ variant and caveat) when a request is not below; it and `doctor --json`'s `tools
 |-----------|----|
 | "cut from 1:20 to 2:05", "trim the first 10 s" | `cut.py input.mp4 --start 1:20 --end 2:05` |
 | "keep only these parts", "remove the middle" | `cut.py in.mp4 --segments 0-1:00,1:30-2:00` (`--remove 1:00-1:30`) |
-| "cut out the pauses", "jump cuts", "just the real pauses, not inside a sentence" | `silence.py in.mp4` (`--speech-aware`) |
+| "cut out the pauses", "jump cuts", "just the real pauses, not inside a sentence" | `silence.py in.mp4` (`--speech-aware`; nothing removed: run again with the `--threshold` its `hint` names) |
 | "cut the ums and uhs" | `silence.py in.mp4 --filler --words words.json` |
 | "cut where they say X", "right after 'sales'" | `scenes.py in.mp4 --find "X" --words words.json` gives each time's `start`/`end` and `words`; cut with `cut.py in.mp4 --words words.json --word-segments FIRST-LAST`. Where X is shown, not said: look with `look.py --tiles` |
 | "a 60 s highlight from this hour" | `scenes.py long.mp4 --highlights 6 --target 60 --edl picks.txt` (then `cut.py --segments` with picks.txt's lines joined by commas) |
@@ -134,7 +134,7 @@ variant and caveat) when a request is not below; it and `doctor --json`'s `tools
 | "use our brand fonts/colours/logo" | `--brand brand.json` on caption/overlay/graphics |
 | "sync the lav mic", "line up two cameras", "the audio drifts out of sync" | `sync.py camera.mp4 mic.wav --replace-audio` (`--fix-drift` for drift) |
 | "clean up the audio", "remove the hiss" | `audio.py in.mp4 --voice` (or `--denoise`) |
-| "music under the talking", "duck harder" | `audio.py in.mp4 --music bed.mp3 --duck --fade-out 3` |
+| "music under the talking", "duck harder" | `audio.py in.mp4 --music bed.mp3 --duck --fade-out 3` (placed in seconds: `--music-start S`, `--effects FILE --effects-start S`) |
 | "give me the sound as WAV" | `audio.py in.mp4 -o in.wav` |
 | "fade in", "fade out to black" | `fit.py in.mp4 --fade-in 1 --fade-out 1` (picture and sound; sound alone: `audio.py --fade-in`) |
 | "remove the sound", "mute it" | `audio.py in.mp4 --mute` (the picture is copied; no sound track) |
@@ -148,7 +148,7 @@ variant and caveat) when a request is not below; it and `doctor --json`'s `tools
 | "join them without re-encoding", "smash cut" (a plain cut, no transition) | `join.py a.mp4 b.mp4 --copy --transition none` |
 | "J-cut" (next sound starts early), "L-cut" (last sound runs late) | `join.py a.mp4 b.mp4 --transition none --audio-lead 0.5` (`--audio-lag 0.5`; each costs 0.5 s of a clip) |
 | "several changes to one edit", 3+ steps, "I changed one stage, don't redo the rest" | `render.py project.json` (`--init` writes one; `--cache DIR` reuses unchanged stages) |
-| "open it in Premiere / Resolve / Final Cut" | `render.py project.json --export-timeline edit.fcpxml` |
+| "open it in Premiere / Resolve / Final Cut" | `render.py project.json --export-timeline edit.xml` (Premiere/Resolve; `.fcpxml` for Final Cut) |
 | "every file in the folder", "use all the cores" | `batch.py FOLDER --recipe batch.json --jobs auto` |
 
 ## Things that look right but are wrong
