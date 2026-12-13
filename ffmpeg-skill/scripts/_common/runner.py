@@ -716,7 +716,7 @@ def apply_common(args: "argparse.Namespace") -> None:
     # one step for every number a tool takes (#645): the range its help states as a..b or "> 0" (#749)
     # is the range it takes, a negative needs a help that names one, and nothing but a sample count is past a million
     for a in getattr(getattr(STATE, "parser", None), "_actions", ()):
-        v, text = getattr(args, a.dest, None), a.help or ""
+        v, text = getattr(args, a.dest, None), (a.help or "") + getattr(a.type, "range", "")  # a shared type states its own
         span = re.search(r"(-?\d+(?:\.\d+)?)\.\.(-?\d+(?:\.\d+)?)|> 0\b", text)
         if (a.type in (int, float) or getattr(a.type, "json_type", None) == "number") and isinstance(v, (int, float)) and v != a.default and a.dest not in ("timeout", "length_samples") and (
                 (not 0 < v <= 1e6 if span[0] == "> 0" else not float(span[1]) <= v <= float(span[2])) if span
@@ -2474,6 +2474,40 @@ def _remove_quietly(path: Optional[str]) -> None:
             pass
 
 
+def write_sidecar(path: str, text: str, encoding: str = "utf-8") -> None:
+    """Write `text` to a side file a tool writes itself (an EDL, SRT, chapter list, project, report)
+    as an output is replaced (#696): under the path's output lock, after refuse_changed_output(), so
+    a file another process created or edited there during the run is refused (`kind: input`,
+    `reason: output_exists`) unless --overwrite. An existing target is written in place, keeping
+    its inode, mode, links and any symlink it is; a failed write can leave it cut short. A new one is
+    written to a hidden sibling and installed with os.link(), which refuses a file that appeared
+    meanwhile, so a failed write leaves nothing. The identity this run left -- read after the
+    text is on disk -- is recorded, so the same run may write the file again (#743 review)."""
+    with _OutputLock(path):
+        refuse_changed_output(path)
+        if os.path.exists(path):
+            with open(path, "w", encoding=encoding) as fh:
+                fh.write(text)
+        else:
+            tmp = sibling_temp(path, "side")
+            try:
+                with open(tmp, "x", encoding=encoding) as fh:
+                    fh.write(text)
+                try:
+                    os.link(tmp, path)
+                except FileExistsError:
+                    refuse_changed_output(path)  # recorded absent: refused as output_exists
+                    os.replace(tmp, path)  # only under --overwrite, or a path with no recorded check
+                except OSError:  # a file system without hard links
+                    if os.path.lexists(path):
+                        refuse_changed_output(path)
+                    os.replace(tmp, path)
+            finally:
+                _remove_quietly(tmp)
+    _remember_identity(path)
+    report_committed(path)
+
+
 def replace_checked(tmp: str, final: str) -> None:
     """os.replace(tmp, final) for a file a tool writes itself (a time map, a normalised export):
     under `final`'s output lock, after refuse_changed_output(), which removes `tmp` when it
@@ -4127,6 +4161,30 @@ def with_flags(argv: Sequence[str], flags: Sequence[str]) -> List[str]:
         i = argv.index("--")
         return argv[:i] + list(flags) + argv[i:]
     return argv + list(flags)
+
+
+def refuse_unread(ap: argparse.ArgumentParser, args: argparse.Namespace, reads: Sequence[Tuple[str, bool, str]]) -> None:
+    """3.8.5's rule in one step: an option given away from its default that this call does not read
+    is refused, not dropped. `reads` holds (dest, read, need): whether this call reads `dest`, and
+    what makes a call read it ("with --method trim"). tests/test_guards.py runs every option of
+    every tool against it."""
+    for dest, read, need in reads:
+        if not read and getattr(args, dest, None) != ap.get_default(dest):
+            flag = next((o for a in ap._actions if a.dest == dest for o in a.option_strings if o.startswith("--")), dest)
+            fix = f"add {need[5:]}, or leave {flag} out" if need.startswith("with ") else f"leave {flag} out"
+            die(f"{flag} was given, and it is only read {need}: {fix}", kind="input", hint=fix)
+
+
+LANG_TOKEN_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")  # a stream's language tag (BCP 47)
+LANG_HINT_RE = re.compile(r"^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$")  # a hint: the locale form ja_JP too (A71)
+
+
+def refuse_bad_lang(value: Optional[str], flag: str, tag: bool = False) -> None:
+    """A language code a tool reads is refused when it is not one: as a track tag (BCP 47), or as the
+    hint a font pick and the line breaker read, which also take a locale's ja_JP."""
+    if value and not (LANG_TOKEN_RE if tag else LANG_HINT_RE).match(value):
+        die(f"{flag}: '{value}' is not a language code (two or three letters, optionally with a region, e.g. en, ja, pt-BR"
+            + (")" if tag else ", ja_JP)"), kind="input")
 
 
 BUILD_COMPONENT_REASONS = ("filter_missing", "encoder_missing")
